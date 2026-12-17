@@ -75,6 +75,26 @@ Set `Options.Version` to the same release: a binary that is missing, of the wron
 - **Fonts**: system fonts are off, so a render is the same on every host. Put the font files into a directory of `Options.FontPaths` (searched recursively; it must exist). typst's embedded fonts (Libertinus Serif, New Computer Modern, DejaVu Sans Mono) are always there. Fonts in `Document.Files` are not found.
 - **Variable fonts** show only one instance in typst 0.14 and 0.15: weight and stretch do nothing. Ship the static TTFs of the family instead.
 
+## PDF/A and attached files
+
+An archivable PDF, such as the PDF/A-3b of a ZUGFeRD or Factur-X invoice, sets the standard and a fixed date; the attached file is one of `Document.Files`:
+
+```go
+pdf, err := compiler.Compile(ctx, &typst.Document{
+    Name:         "invoice",
+    Source:       templates.Invoice, // calls #pdf.attach("factur-x.xml", relationship: "alternative", mime-type: "text/xml")
+    Data:         invoice,
+    Files:        map[string][]byte{"factur-x.xml": facturX},
+    PDFStandards: []typst.PDFStandard{typst.PDFA3B},
+    CreatedAt:    invoice.IssuedAt, // the PDF's creation date; the same inputs give the same bytes
+})
+```
+
+- typst enforces the standard and refuses a template that breaks it with a `*CompileError` (`PDF/A-2b error: document contains an attached file`); only PDF/A-3 allows attachments.
+- `CreatedAt` is the metadata's creation date and the date of `document(date: auto)`. Without it every render carries the render time and differs in bytes.
+- Factur-X also wants its XMP extension schema (the `fx:` namespace); write it in the template, the library does not.
+- Check the output with veraPDF (`just install-verapdf` installs the release the end-to-end suite uses).
+
 ## Gotchas
 
 - An SVG or PNG compile renders exactly one page (`Document.Page`, the first by default); call `Compile` per page for more. A page beyond the document is `ErrPageNotFound`. `Page` is refused for a PDF, which always holds every page.

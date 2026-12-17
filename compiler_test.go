@@ -170,6 +170,20 @@ func TestCompileFormatOptions(t *testing.T) {
 	require.Equal(t, []string{"--pages", "1", "main.typ", "-"}, report.Arguments[len(report.Arguments)-4:], "an image renders the first page by default")
 }
 
+func TestCompilePassesThePDFStandardsAndTheCreationDate(t *testing.T) {
+	compiler := newCompiler(t, &typst.Options{})
+	createdAt := time.Date(2026, 12, 17, 9, 30, 15, 999, time.FixedZone("CET", 3600))
+	report := echo(t, compiler, &typst.Document{
+		Source: []byte("echo"), PDFStandards: []typst.PDFStandard{typst.PDFA3B, typst.PDFUA1}, CreatedAt: createdAt,
+	})
+	require.Equal(t, []string{
+		"--pdf-standard", "a-3b,ua-1", "--creation-timestamp", "1797496215", "main.typ", "-",
+	}, report.Arguments[len(report.Arguments)-6:])
+
+	report = echo(t, compiler, &typst.Document{Source: []byte("echo"), CreatedAt: time.Unix(0, 0)})
+	require.Equal(t, []string{"--creation-timestamp", "0", "main.typ", "-"}, report.Arguments[len(report.Arguments)-4:], "the epoch itself is a date")
+}
+
 func TestCompileRefusesAnInvalidDocument(t *testing.T) {
 	observer := &recordingObserver{}
 	compiler := newCompiler(t, &typst.Options{Observers: []typst.Observer{observer}})
@@ -199,6 +213,10 @@ func TestCompileRefusesAnInvalidDocument(t *testing.T) {
 		"a file and a dir case": {Source: source, Files: map[string][]byte{"A": nil, "a/b": nil}},
 		"names differing case":  {Source: source, Files: map[string][]byte{"Logo.svg": nil, "logo.svg": nil}},
 		"nul byte":              {Source: source, Files: map[string][]byte{"a\x00b": nil}},
+		"unknown PDF standard":  {Source: source, PDFStandards: []typst.PDFStandard{"a-9"}},
+		"standard of an SVG":    {Source: source, Format: typst.FormatSVG, PDFStandards: []typst.PDFStandard{typst.PDFA3B}},
+		"creation date of PNG":  {Source: source, Format: typst.FormatPNG, CreatedAt: time.Unix(1, 0)},
+		"creation before 1970":  {Source: source, CreatedAt: time.Unix(-1, 0)},
 	}
 	for name, document := range cases {
 		t.Run(name, func(t *testing.T) {

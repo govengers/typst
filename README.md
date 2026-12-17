@@ -54,6 +54,8 @@ pdf, err := compiler.Compile(ctx, &typst.Document{
 
 `Format: typst.FormatSVG` or `typst.FormatPNG` renders one page (`Page`, counted from 1, the first by default); `PixelsPerInch` sets a PNG's resolution. A PDF always holds every page.
 
+`PDFStandards: []typst.PDFStandard{typst.PDFA3B}` makes typst enforce PDF/A-3b, the archivable PDF that may carry an attached file (`#pdf.attach` on one of `Files`): the PDF of a ZUGFeRD or Factur-X invoice. `CreatedAt` fixes the PDF's creation date, so the same inputs render the same bytes. See [docs/wiki/Home.md](docs/wiki/Home.md#pdfa-and-attached-files).
+
 Errors to branch on: `typst.ErrInvalidDocument` (nothing ran), `*typst.CompileError` (typst refused the template; `Diagnostics` holds its messages), `typst.ErrTimeout`, `typst.ErrOutputTooLarge`, `typst.ErrPageNotFound`, and the context's error. Anything else (typst missing, killed by a signal) is a plain error worth a retry.
 
 ## User text

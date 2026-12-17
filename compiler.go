@@ -359,6 +359,16 @@ func (c *Compiler) arguments(document *Document, directory string) []string {
 	if document.PixelsPerInch > 0 {
 		arguments = append(arguments, "--ppi", strconv.Itoa(document.PixelsPerInch))
 	}
+	if len(document.PDFStandards) > 0 {
+		standards := make([]string, len(document.PDFStandards))
+		for index, standard := range document.PDFStandards {
+			standards[index] = string(standard)
+		}
+		arguments = append(arguments, "--pdf-standard", strings.Join(standards, ","))
+	}
+	if !document.CreatedAt.IsZero() {
+		arguments = append(arguments, "--creation-timestamp", strconv.FormatInt(document.CreatedAt.Unix(), 10))
+	}
 	return append(arguments, SourceFile, "-")
 }
 
