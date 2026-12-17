@@ -10,6 +10,7 @@ import (
 	_ "embed"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -188,4 +189,59 @@ func TestAMissingFontIsAWarningOfASuccess(t *testing.T) {
 Hello`)})
 	require.NoError(t, err)
 	require.Contains(t, observer.seen[0], "main.typ:1:16: warning: unknown font family: inter")
+}
+
+func TestRendersAnArchivablePDFWithAnAttachedFile(t *testing.T) {
+	verapdf := os.Getenv("VERAPDF_BINARY")
+	require.NotEmpty(t, verapdf, "VERAPDF_BINARY names the veraPDF launcher; run the suite with just test-e2e")
+	compiler := newCompiler(t, typst.Options{})
+	source := []byte(`#set document(title: "Invoice 2026-0042", date: auto)
+#pdf.attach("factur-x.xml", relationship: "alternative", mime-type: "text/xml", description: "Factur-X invoice")
+= Invoice 2026-0042`)
+	document := &typst.Document{
+		Name:         "invoice",
+		Source:       source,
+		Files:        map[string][]byte{"factur-x.xml": []byte(`<?xml version="1.0" encoding="UTF-8"?><invoice number="2026-0042"/>`)},
+		PDFStandards: []typst.PDFStandard{typst.PDFA3B},
+		CreatedAt:    time.Date(2026, 12, 17, 8, 30, 15, 0, time.UTC),
+	}
+
+	pdf, err := compiler.Compile(t.Context(), document)
+	require.NoError(t, err)
+	require.Contains(t, string(pdf), "<xmp:CreateDate>2026-12-17T08:30:15+00:00", "the creation date reaches the metadata")
+	again, err := compiler.Compile(t.Context(), document)
+	require.NoError(t, err)
+	require.Equal(t, pdf, again, "a fixed creation date makes the render reproducible")
+	require.Equal(t, "PASS", validatePDFA3B(t, verapdf, pdf))
+
+	document.PDFStandards = nil
+	plain, err := compiler.Compile(t.Context(), document)
+	require.NoError(t, err)
+	require.Equal(t, "FAIL", validatePDFA3B(t, verapdf, plain), "veraPDF tells a plain PDF apart")
+}
+
+func TestAPDFStandardRefusesATemplateThatBreaksIt(t *testing.T) {
+	compiler := newCompiler(t, typst.Options{})
+	_, err := compiler.Compile(t.Context(), &typst.Document{
+		Source:       []byte(`#pdf.attach("data.csv", bytes("a,b"))`),
+		PDFStandards: []typst.PDFStandard{typst.PDFA2B},
+	})
+	var compileError *typst.CompileError
+	require.ErrorAs(t, err, &compileError)
+	require.Contains(t, compileError.Diagnostics, "PDF/A-2b error: document contains an attached file")
+}
+
+// validatePDFA3B returns veraPDF's verdict, PASS or FAIL, on pdf against PDF/A-3b.
+func validatePDFA3B(t *testing.T, verapdf string, pdf []byte) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "document.pdf")
+	require.NoError(t, os.WriteFile(path, pdf, 0o600))
+	// veraPDF exits 1 when the document is not compliant; the verdict is on stdout either way.
+	output, err := exec.CommandContext(t.Context(), verapdf, "--format", "text", "--flavour", "3b", path).Output() //nolint:gosec // G204: the launcher the justfile installed
+	var exitError *exec.ExitError
+	if err != nil && !errors.As(err, &exitError) {
+		require.NoError(t, err)
+	}
+	verdict, _, _ := strings.Cut(string(output), " ")
+	return verdict
 }
